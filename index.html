@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<title>PixelDrop</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Nunito:wght@500;700;800&display=swap');
+
+/* ── Reset ── */
+*, *::before, *::after {
+  box-sizing: border-box; margin: 0; padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
+  SCROLL LOCK LAYER 1 — CSS
+  html + body both get overflow:hidden + overscroll-behavior:none + touch-action:none.
+  This is necessary but not sufficient — the JS listeners below complete the lock.
+*/
+html {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  background: #0b0b12;
+}
+body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  font-family: 'Nunito', sans-serif;
+  background: #0b0b12;
+  color: #ece8ff;
+  user-select: none; -webkit-user-select: none;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* ambient glow */
+body::after {
+  content: '';
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(ellipse 55% 35% at 15% 8%,  #1a0f3e 0%, transparent 65%),
+    radial-gradient(ellipse 45% 35% at 85% 92%, #0c1e35 0%, transparent 65%);
+}
+
+/* ── App shell ── */
+#app {
+  position: relative; z-index: 1;
+  width: 100%; max-width: 430px;
+  height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 0 10px;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+/* ── Top bar ── */
+#topbar {
+  width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 2px 4px;
+  flex-shrink: 0;
+}
+.title {
+  font-family: 'Silkscreen', monospace;
+  font-size: clamp(15px, 4.5vw, 21px);
+  letter-spacing: 3px; color: #9d7ff5;
+  text-shadow: 0 0 22px #9d7ff540;
+}
+.lv-pill {
+  font-family: 'Silkscreen', monospace;
+  font-size: 9px; letter-spacing: 1px;
+  color: #5e5a7a; background: #14141f;
+  border: 1px solid #2a2a3e;
+  padding: 4px 9px; border-radius: 20px;
+}
+
+/* ── Stats + action buttons row ── */
+#meta-row {
+  width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 2px 5px; gap: 6px;
+  flex-shrink: 0;
+}
+.stat { display: flex; flex-direction: column; gap: 1px; min-width: 44px; }
+.stat-lbl {
+  font-family: 'Silkscreen', monospace;
+  font-size: 7px; letter-spacing: 1px; color: #5e5a7a;
+}
+.stat-val {
+  font-family: 'Silkscreen', monospace;
+  font-size: 13px; color: #ece8ff;
+}
+.stat-val.g { color: #3ef09a; }
+.stat-val.a { color: #9d7ff5; }
+
+.act-row { display: flex; gap: 5px; }
+.abtn {
+  font-family: 'Silkscreen', monospace;
+  font-size: 8px; letter-spacing: .4px;
+  padding: 6px 9px;
+  background: #14141f; border: 1px solid #2a2a3e;
+  color: #5e5a7a; border-radius: 7px; cursor: pointer;
+  display: flex; align-items: center; gap: 3px;
+  transition: background .1s, color .1s, border-color .1s;
+  touch-action: manipulation;
+}
+.abtn:active { background: #1c1c2b; color: #ece8ff; }
+.abtn.u { border-color: #9d7ff550; color: #9d7ff5; }
+.abtn.u:active { background: #1a1040; }
+.abtn.r { border-color: #ff5f5f44; color: #ff8888; }
+.abtn.r:active { background: #2a1020; }
+.abtn:disabled { opacity: .32; pointer-events: none; }
+
+/* ── Level name ── */
+#lv-name {
+  font-family: 'Silkscreen', monospace;
+  font-size: 8px; letter-spacing: 2px; color: #5e5a7a;
+  margin-bottom: 3px; flex-shrink: 0; text-align: center;
+}
+
+/* ── Board wrapper ──
+   Holds the canvas + 4 colored border strips.
+   Size is set by JS.
+   SCROLL LOCK LAYER 2 — touch-action:none on every element
+   inside the play area.                                    */
+#bwrap {
+  position: relative;
+  flex-shrink: 0;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+.bs {
+  position: absolute; border-radius: 5px;
+  touch-action: none;
+  transition: filter .2s;
+}
+.bs.t { top:0;    left:0; right:0;  }
+.bs.b { bottom:0; left:0; right:0;  }
+.bs.l { left:0;   top:0;  bottom:0; }
+.bs.r { right:0;  top:0;  bottom:0; }
+
+@keyframes bsPop {
+  0%  { filter: brightness(1)   saturate(1); }
+  35% { filter: brightness(2.5) saturate(1.7); }
+  100%{ filter: brightness(1)   saturate(1); }
+}
+.bs.pop { animation: bsPop .4s ease-out forwards; }
+
+#gc {
+  display: block; position: absolute;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  border-radius: 3px;
+  touch-action: none;
+}
+
+/* ── Legend ── */
+#legend {
+  display: flex; gap: clamp(7px, 2.5vw, 16px);
+  flex-shrink: 0; padding: 4px 0 3px;
+}
+.leg {
+  display: flex; align-items: center; gap: 5px;
+  font-size: clamp(8px, 2vw, 10px); color: #5e5a7a; font-weight: 700;
+}
+.leg-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+/* ── D-pad ── */
+#dpad-area {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; padding-bottom: 4px;
+}
+.dpad {
+  display: grid;
+  grid-template: repeat(3,1fr) / repeat(3,1fr);
+  gap: 5px;
+  width:  clamp(126px, 34vw, 158px);
+  height: clamp(126px, 34vw, 158px);
+}
+.dp {
+  display: flex; align-items: center; justify-content: center;
+  background: #14141f; border: 1px solid #2a2a3e;
+  border-radius: 11px;
+  font-size: clamp(16px, 4.5vw, 22px);
+  color: #5e5a7a; cursor: pointer;
+  transition: background .08s, color .08s, transform .07s, border-color .08s;
+  touch-action: manipulation;
+}
+.dp:active, .dp.lit {
+  background: #1c1c2b; color: #ece8ff;
+  transform: scale(0.88); border-color: #9d7ff5;
+}
+.dp.mid {
+  background: transparent; border-color: transparent;
+  cursor: default; font-size: 10px; color: #2a2a3e;
+  pointer-events: none;
+}
+
+/* ── Nav row ── */
+#nav-row {
+  width: 100%; display: flex; gap: 6px; justify-content: center;
+  padding-bottom: 8px; flex-shrink: 0;
+}
+
+/* ── Overlays ── */
+.ov {
+  display: none; position: fixed; inset: 0; z-index: 300;
+  background: #0b0b12ee; backdrop-filter: blur(8px);
+  align-items: center; justify-content: center;
+  flex-direction: column; gap: 13px; padding: 24px;
+}
+.ov.on { display: flex; }
+.ov-title {
+  font-family: 'Silkscreen', monospace;
+  font-size: clamp(22px, 7vw, 36px);
+  color: #9d7ff5; text-align: center;
+  text-shadow: 0 0 40px #9d7ff540;
+  animation: ovGlow 1.3s ease-in-out infinite;
+}
+@keyframes ovGlow { 0%,100%{opacity:1} 50%{opacity:.6} }
+.ov-sub  { font-family:'Silkscreen',monospace; font-size:clamp(9px,2.5vw,12px);
+           letter-spacing:2px; color:#5e5a7a; text-align:center; }
+.ov-stat { font-family:'Silkscreen',monospace; font-size:clamp(11px,3vw,15px);
+           color:#ece8ff; letter-spacing:1px; }
+.ov-btns { display:flex; gap:9px; margin-top:6px; flex-wrap:wrap; justify-content:center; }
+
+/* ── Toast ── */
+#toast {
+  position: fixed; bottom: 68px; left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  background: #1c1c2b; border: 1px solid #2a2a3e;
+  border-radius: 18px; padding: 7px 16px;
+  font-size: 11px; color: #5e5a7a;
+  opacity: 0; transition: opacity .25s, transform .25s;
+  pointer-events: none; white-space: nowrap; z-index: 100;
+}
+#toast.on { opacity:1; transform: translateX(-50%) translateY(0); }
+
+/* ── Swipe arrow flash overlay (inside board-wrap) ── */
+#sarrow {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+  font-size: 52px; color: rgba(255,255,255,0.13);
+  opacity: 0; transition: opacity .12s; z-index: 5;
+}
+#sarrow.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="topbar">
+    <div class="title">PIXELDROP</div>
+    <div class="lv-pill" id="lv-pill">LV 1 / 3</div>
+  </div>
+
+  <div id="meta-row">
+    <div class="stat">
+      <div class="stat-lbl">MOVES</div>
+      <div class="stat-val a" id="s-moves">0</div>
+    </div>
+    <div class="act-row">
+      <button class="abtn u" id="btn-undo" disabled>↩ UNDO</button>
+      <button class="abtn r" id="btn-restart">↺ RESTART</button>
+    </div>
+    <div class="stat" style="align-items:flex-end">
+      <div class="stat-lbl">TILES</div>
+      <div class="stat-val g" id="s-tiles">0</div>
+    </div>
+  </div>
+
+  <div id="lv-name">SMILEY</div>
+
+  <div id="bwrap">
+    <div class="bs t" id="bs-t"></div>
+    <div class="bs b" id="bs-b"></div>
+    <div class="bs l" id="bs-l"></div>
+    <div class="bs r" id="bs-r"></div>
+    <canvas id="gc"></canvas>
+    <div id="sarrow"></div>
+  </div>
+
+  <div id="legend"></div>
+
+  <div id="dpad-area">
+    <div class="dpad">
+      <div></div>
+      <div class="dp" id="dp-up">↑</div>
+      <div></div>
+      <div class="dp" id="dp-left">←</div>
+      <div class="dp mid">✦</div>
+      <div class="dp" id="dp-right">→</div>
+      <div></div>
+      <div class="dp" id="dp-down">↓</div>
+      <div></div>
+    </div>
+  </div>
+
+  <div id="nav-row">
+    <button class="abtn" id="btn-prev" style="visibility:hidden">← PREV</button>
+    <button class="abtn u" id="btn-next">NEXT →</button>
+  </div>
+
+</div><!-- #app -->
+
+<div class="ov" id="win-ov">
+  <div class="ov-title">✦ CLEAR! ✦</div>
+  <div class="ov-sub"  id="ov-name">SMILEY DONE</div>
+  <div class="ov-stat" id="ov-moves">0 MOVES</div>
+  <div class="ov-btns">
+    <button class="abtn u" id="ov-next">NEXT LEVEL →</button>
+    <button class="abtn"   id="ov-replay">REPLAY</button>
+  </div>
+</div>
+
+<div class="ov" id="done-ov">
+  <div class="ov-title" style="font-size:clamp(18px,5.5vw,26px)">ALL CLEARED!</div>
+  <div class="ov-sub">EVERY PUZZLE SOLVED</div>
+  <div class="ov-btns">
+    <button class="abtn u" id="done-restart">PLAY AGAIN</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════
+   PALETTE
+═══════════════════════════════════════════ */
+const P = {
+  red:    '#ff4d6d', yellow: '#ffd166', blue:   '#38bdf8',
+  green:  '#4ade80', pink:   '#f472b6', orange: '#fb923c',
+  purple: '#c084fc', teal:   '#2dd4bf', lime:   '#a3e635',
+};
+
+/* ═══════════════════════════════════════════
+   LEVELS
+═══════════════════════════════════════════ */
+const LEVELS = [
+  {
+    name: 'SMILEY', size: 8,
+    bc: { top:P.blue, bottom:P.yellow, left:P.red, right:P.green },
+    grid: (([B,Y,R,G,_]) => [
+      [_,_,B,B,B,B,_,_],
+      [_,B,_,_,_,_,B,_],
+      [B,_,R,_,_,R,_,B],
+      [B,_,_,_,_,_,_,B],
+      [B,_,Y,_,_,Y,_,B],
+      [B,_,_,Y,Y,_,_,B],
+      [_,B,_,_,_,_,B,_],
+      [_,_,G,G,G,G,_,_],
+    ])([P.blue,P.yellow,P.red,P.green,null]),
+  },
+  {
+    name: 'HEART', size: 10,
+    bc: { top:P.pink, bottom:P.red, left:P.purple, right:P.orange },
+    grid: (([K,R,V,O,_]) => [
+      [_,_,K,K,_,_,K,K,_,_],
+      [_,K,V,V,K,K,O,O,K,_],
+      [K,V,V,_,_,_,_,O,O,K],
+      [K,V,_,_,_,_,_,_,O,K],
+      [K,_,_,_,_,_,_,_,_,K],
+      [K,_,_,_,_,_,_,_,_,K],
+      [_,R,_,_,_,_,_,_,R,_],
+      [_,_,R,_,_,_,_,R,_,_],
+      [_,_,_,R,_,_,R,_,_,_],
+      [_,_,_,_,R,R,_,_,_,_],
+    ])([P.pink,P.red,P.purple,P.orange,null]),
+  },
+  {
+    name: 'STAR', size: 10,
+    bc: { top:P.teal, bottom:P.yellow, left:P.lime, right:P.blue },
+    grid: (([T,Y,L,B,_]) => [
+      [_,_,_,_,T,T,_,_,_,_],
+      [_,_,_,_,T,T,_,_,_,_],
+      [L,L,_,_,T,T,_,_,B,B],
+      [_,L,L,_,T,T,_,B,B,_],
+      [L,L,L,L,Y,Y,B,B,B,B],
+      [L,L,L,L,Y,Y,B,B,B,B],
+      [_,L,L,_,Y,Y,_,B,B,_],
+      [L,L,_,_,Y,Y,_,_,B,B],
+      [_,_,_,_,Y,Y,_,_,_,_],
+      [_,_,_,_,Y,Y,_,_,_,_],
+    ])([P.teal,P.yellow,P.lime,P.blue,null]),
+  },
+];
+
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let lvIdx     = 0;
+let grid      = [];     // live logical grid  [row][col] → color|null
+let moveCount = 0;
+let busy      = false;
+let undoStack = [];     // array of {grid, moves} snapshots
+
+let RING = 10;   // border strip thickness px  (set by layout)
+let TPXL = 32;   // tile size px on canvas      (set by layout)
+
+const canvas = document.getElementById('gc');
+const ctx    = canvas.getContext('2d');
+
+/* ═══════════════════════════════════════════
+   GRID UTILS
+═══════════════════════════════════════════ */
+const cloneGrid = g => g.map(r => [...r]);
+const countTiles = (g = grid) => g.reduce((s, r) => s + r.filter(Boolean).length, 0);
+
+/* ═══════════════════════════════════════════
+   LAYOUT — compute and apply board size
+═══════════════════════════════════════════ */
+function applyLayout() {
+  const N    = LEVELS[lvIdx].size;
+  const appW = Math.min(window.innerWidth, 430);
+  const appH = window.innerHeight;
+
+  RING = Math.max(7, Math.round(appW * 0.026));
+
+  // Reserve vertical space for chrome above/below the board:
+  //   topbar ~46px, meta-row ~40px, lv-name ~20px, legend ~26px,
+  //   dpad ~148px max, nav-row ~44px, gaps ~20px  ≈ 344px total
+  const CHROME_H = 348;
+  const maxBoardByH = appH - CHROME_H - RING * 2;
+  const maxBoardByW = appW - 20 - RING * 2;
+  const canW = Math.min(maxBoardByW, Math.max(maxBoardByH, appW * 0.55));
+
+  TPXL = Math.floor(canW / N);
+
+  const cw = TPXL * N;
+  const tw = cw + RING * 2;
+
+  canvas.width  = cw;
+  canvas.height = cw;
+  canvas.style.left   = RING + 'px';
+  canvas.style.top    = RING + 'px';
+  canvas.style.width  = cw + 'px';
+  canvas.style.height = cw + 'px';
+
+  const bw = document.getElementById('bwrap');
+  bw.style.width  = tw + 'px';
+  bw.style.height = tw + 'px';
+
+  const R = RING;
+  document.getElementById('bs-t').style.height = R + 'px';
+  document.getElementById('bs-b').style.height = R + 'px';
+  document.getElementById('bs-l').style.width  = R + 'px';
+  document.getElementById('bs-r').style.width  = R + 'px';
+
+  applyBorderColors();
+}
+
+function applyBorderColors() {
+  const bc = LEVELS[lvIdx].bc;
+  const map = { top:'bs-t', bottom:'bs-b', left:'bs-l', right:'bs-r' };
+  for (const [side, id] of Object.entries(map)) {
+    const el = document.getElementById(id);
+    el.style.background = bc[side];
+    el.style.boxShadow  = `0 0 10px 3px ${bc[side]}55`;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   INIT LEVEL
+═══════════════════════════════════════════ */
+function initLevel(idx) {
+  lvIdx      = idx;
+  const lv   = LEVELS[idx];
+  grid       = cloneGrid(lv.grid);
+  moveCount  = 0;
+  busy       = false;
+  undoStack  = [];
+
+  applyLayout();
+  buildLegend();
+  syncUI();
+  render(grid);
+  closeOverlays();
+
+  document.getElementById('lv-pill').textContent = `LV ${idx+1} / ${LEVELS.length}`;
+  document.getElementById('lv-name').textContent  = lv.name;
+  document.getElementById('btn-prev').style.visibility = idx > 0                    ? 'visible' : 'hidden';
+  document.getElementById('btn-next').style.visibility = idx < LEVELS.length - 1   ? 'visible' : 'hidden';
+}
+
+function closeOverlays() {
+  document.getElementById('win-ov').classList.remove('on');
+  document.getElementById('done-ov').classList.remove('on');
+}
+
+/* ═══════════════════════════════════════════
+   LEGEND
+═══════════════════════════════════════════ */
+function buildLegend() {
+  const bc  = LEVELS[lvIdx].bc;
+  const sym = { top:'↑', bottom:'↓', left:'←', right:'→' };
+  document.getElementById('legend').innerHTML =
+    Object.entries(bc).map(([dir, col]) =>
+      `<div class="leg"><div class="leg-dot" style="background:${col}"></div><span>${sym[dir]}</span></div>`
+    ).join('');
+}
+
+/* ═══════════════════════════════════════════
+   RENDER — draws any grid snapshot to canvas
+═══════════════════════════════════════════ */
+function render(g) {
+  const N  = LEVELS[lvIdx].size;
+  const px = TPXL;
+  const W  = canvas.width, H = canvas.height;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#11111b';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+  ctx.lineWidth   = 0.5;
+  for (let i = 0; i <= N; i++) {
+    ctx.beginPath(); ctx.moveTo(i*px, 0); ctx.lineTo(i*px, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i*px); ctx.lineTo(W, i*px); ctx.stroke();
+  }
+
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++)
+      if (g[r][c]) drawTile(c*px, r*px, px, g[r][c], 1);
+}
+
+function drawTile(x, y, px, color, alpha) {
+  const pad = Math.max(1.5, px * 0.075);
+  const rad = Math.max(2,   px * 0.15);
+  const tx = x+pad, ty = y+pad, tw = px-pad*2, th = px-pad*2;
+
+  ctx.globalAlpha = alpha;
+
+  ctx.fillStyle = color;
+  rr(tx, ty, tw, th, rad); ctx.fill();
+
+  const g = ctx.createLinearGradient(tx, ty, tx, ty + th*0.5);
+  g.addColorStop(0, 'rgba(255,255,255,0.30)');
+  g.addColorStop(1, 'rgba(255,255,255,0.00)');
+  ctx.fillStyle = g;
+  rr(tx, ty, tw, th*0.5, rad); ctx.fill();
+
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  rr(tx, ty+th*0.58, tw, th*0.42, rad); ctx.fill();
+
+  ctx.globalAlpha = 1;
+}
+
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+/* ═══════════════════════════════════════════
+   PURE GAME LOGIC
+   All functions return NEW grids and never
+   mutate their input. The live `grid` is only
+   written when we commit a move.
+═══════════════════════════════════════════ */
+
+/**
+ * packGrid(src, dir) → new grid
+ * Slide every tile fully to the wall — zero gaps.
+ */
+function packGrid(src, dir) {
+  const N = LEVELS[lvIdx].size;
+  const g = cloneGrid(src);
+
+  if (dir === 'down') {
+    for (let c = 0; c < N; c++) {
+      const ts = []; for (let r=0;r<N;r++) if (g[r][c]) ts.push(g[r][c]);
+      for (let r=0;r<N;r++) g[r][c] = null;
+      ts.forEach((v,i) => g[N-ts.length+i][c] = v);
+    }
+  } else if (dir === 'up') {
+    for (let c = 0; c < N; c++) {
+      const ts = []; for (let r=0;r<N;r++) if (g[r][c]) ts.push(g[r][c]);
+      for (let r=0;r<N;r++) g[r][c] = null;
+      ts.forEach((v,i) => g[i][c] = v);
+    }
+  } else if (dir === 'left') {
+    for (let r = 0; r < N; r++) {
+      const ts = g[r].filter(Boolean);
+      g[r] = Array(N).fill(null);
+      ts.forEach((v,i) => g[r][i] = v);
+    }
+  } else { // right
+    for (let r = 0; r < N; r++) {
+      const ts = g[r].filter(Boolean);
+      g[r] = Array(N).fill(null);
+      ts.forEach((v,i) => g[r][N-ts.length+i] = v);
+    }
+  }
+  return g;
+}
+
+/**
+ * elimOnce(src, dir) → { grid, removed }
+ * Single elimination pass: remove border-touching tiles
+ * whose color matches that border. No re-packing here.
+ */
+function elimOnce(src, dir) {
+  const { size:N, bc } = LEVELS[lvIdx];
+  const g = cloneGrid(src);
+  let removed = 0;
+
+  if (dir === 'down')  { for (let c=0;c<N;c++) if (g[N-1][c] === bc.bottom) { g[N-1][c]=null; removed++; } }
+  if (dir === 'up')    { for (let c=0;c<N;c++) if (g[0][c]   === bc.top)    { g[0][c]=null;   removed++; } }
+  if (dir === 'left')  { for (let r=0;r<N;r++) if (g[r][0]   === bc.left)   { g[r][0]=null;   removed++; } }
+  if (dir === 'right') { for (let r=0;r<N;r++) if (g[r][N-1] === bc.right)  { g[r][N-1]=null; removed++; } }
+
+  return { grid: g, removed };
+}
+
+/**
+ * resolveChain(src, dir)
+ * ─────────────────────
+ * Pure logic. No animation. No side-effects.
+ *
+ * Runs the full chain:
+ *   pack → elim → pack → elim → … until stable.
+ *
+ * Returns everything the animator needs:
+ *
+ *   finalGrid   — fully resolved end-state
+ *   deadList    — [{preR, preC, color}]
+ *                 Every eliminated tile expressed in PRE-SWIPE (src) coordinates.
+ *                 The animator draws them fading out at their original positions.
+ *   totalRemoved
+ *
+ * KEY DESIGN: we track each tile as an object through every transformation
+ * so we always know both its pre-swipe position AND whether it survives.
+ * This avoids the coordinate-space mismatch that caused the crash.
+ */
+function resolveChain(src, dir) {
+  const { size:N, bc } = LEVELS[lvIdx];
+
+  // Give every tile a unique id so we can track it through packs/elims.
+  // tile = { id, color, r, c }   (r,c = current grid position)
+  let id = 0;
+  const tiles = [];
+  for (let r=0;r<N;r++)
+    for (let c=0;c<N;c++)
+      if (src[r][c]) tiles.push({ id: id++, color: src[r][c], r, c, preR: r, preC: c });
+
+  // ── inner pack: reposition tiles in `tiles` array ──
+  function pack() {
+    if (dir === 'down' || dir === 'up') {
+      for (let c=0;c<N;c++) {
+        const col = tiles.filter(t=>t.c===c).sort((a,b)=>a.r-b.r);
+        if (dir==='down') col.forEach((t,i)=>{ t.r = N-col.length+i; });
+        else              col.forEach((t,i)=>{ t.r = i; });
+      }
+    } else {
+      for (let r=0;r<N;r++) {
+        const row = tiles.filter(t=>t.r===r).sort((a,b)=>a.c-b.c);
+        if (dir==='right') row.forEach((t,i)=>{ t.c = N-row.length+i; });
+        else               row.forEach((t,i)=>{ t.c = i; });
+      }
+    }
+  }
+
+  // ── inner elim: remove border-matching tiles, return count ──
+  function elim() {
+    const borderColor = { down:bc.bottom, up:bc.top, left:bc.left, right:bc.right }[dir];
+    const edgePos     = { down:N-1,       up:0,      left:0,       right:N-1 }[dir];
+    const isEdge      = dir==='down'||dir==='up'
+      ? t => t.r === edgePos
+      : t => t.c === edgePos;
+    let removed = 0;
+    for (let i = tiles.length-1; i >= 0; i--) {
+      if (isEdge(tiles[i]) && tiles[i].color === borderColor) {
+        tiles.splice(i, 1);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  // First pack
+  pack();
+  let totalRemoved = 0;
+
+  // Chain loop
+  while (true) {
+    const removed = elim();
+    if (removed === 0) break;
+    totalRemoved += removed;
+    pack();
+  }
+
+  // Build finalGrid from remaining tiles
+  const finalGrid = Array.from({length:N}, ()=>Array(N).fill(null));
+  tiles.forEach(t => { finalGrid[t.r][t.c] = t.color; });
+
+  // Build deadList: tiles that were in src but are not in `tiles` any more.
+  // Use the original preR/preC positions for the animator.
+  const survivorIds = new Set(tiles.map(t=>t.id));
+  const deadList = [];
+  for (let r=0;r<N;r++)
+    for (let c=0;c<N;c++)
+      if (src[r][c]) {
+        // find the tile object we created from this cell
+        // (all tiles start with id assigned in scan order, preR/preC match src)
+      }
+  // Re-derive: scan src, any (r,c) whose tile id is NOT in survivorIds is dead
+  id = 0;
+  for (let r=0;r<N;r++)
+    for (let c=0;c<N;c++)
+      if (src[r][c]) {
+        if (!survivorIds.has(id)) deadList.push({ preR:r, preC:c, color:src[r][c] });
+        id++;
+      }
+
+  // Build survivor motion list: preR/preC → final r/c
+  const survivorMotion = tiles.map(t => ({
+    color: t.color,
+    fr: t.preR, fc: t.preC,   // where the tile started (in src)
+    tr: t.r,    tc: t.c,      // where it ends up
+  }));
+
+  return { finalGrid, survivorMotion, deadList, totalRemoved };
+}
+
+/* ═══════════════════════════════════════════
+   ANIMATION ENGINE — single unified rAF loop
+   ─────────────────────────────────────────
+   One swipe = one rAF loop, t = 0 → 1.
+
+   Two overlapping phases on a single clock:
+
+   SLIDE  t: 0 → SLIDE_END
+     Every surviving tile interpolates from its
+     pre-swipe position (fr,fc) to its final
+     packed position (tr,tc).
+
+   FADE   t: FADE_START → 1
+     Every eliminated tile shrinks + fades out
+     in-place simultaneously. All dead tiles
+     disappear together — no layered pauses.
+
+   The overlap means fades begin while slides
+   are still in progress, making the whole move
+   read as a single fluid gesture.
+═══════════════════════════════════════════ */
+const TOTAL_MS   = 240;
+const SLIDE_END  = 0.75;
+const FADE_START = 0.35;
+
+const ease    = t => 1-(1-t)*(1-t);
+const easeIn  = t => t*t;
+const clamp01 = t => t<0?0:t>1?1:t;
+
+function animMove(preGrid, finalGrid, survivorMotion, deadList, cb) {
+  const N  = LEVELS[lvIdx].size;
+  const px = TPXL;
+
+  const anySlide = survivorMotion.some(s => s.fr!==s.tr || s.fc!==s.tc);
+  if (!anySlide && deadList.length===0) { render(finalGrid); cb(); return; }
+
+  const t0 = performance.now();
+
+  function frame(now) {
+    const tRaw = (now-t0)/TOTAL_MS;
+    drawAnimFrame(tRaw>=1?1:tRaw, N, px, survivorMotion, deadList);
+    if (tRaw < 1) requestAnimationFrame(frame);
+    else cb();
+  }
+  requestAnimationFrame(frame);
+}
+
+function drawAnimFrame(tRaw, N, px, survivors, dead) {
+  const eSlide = ease(clamp01(tRaw/SLIDE_END));
+  const eFade  = easeIn(clamp01((tRaw-FADE_START)/(1-FADE_START)));
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#11111b'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle='rgba(255,255,255,0.045)'; ctx.lineWidth=0.5;
+  for(let i=0;i<=N;i++){
+    ctx.beginPath();ctx.moveTo(i*px,0);ctx.lineTo(i*px,canvas.height);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,i*px);ctx.lineTo(canvas.width,i*px);ctx.stroke();
+  }
+
+  // Surviving tiles slide to final position
+  for(const s of survivors){
+    drawTile((s.fc+(s.tc-s.fc)*eSlide)*px, (s.fr+(s.tr-s.fr)*eSlide)*px, px, s.color, 1);
+  }
+
+  // Dead tiles shrink + fade in place (all simultaneously)
+  if(dead.length && eFade<1){
+    const sc=1-eFade, al=1-eFade;
+    for(const d of dead){
+      ctx.save();
+      ctx.translate((d.preC+0.5)*px,(d.preR+0.5)*px);
+      ctx.scale(sc,sc);
+      drawTile(-px/2,-px/2,px,d.color,al);
+      ctx.restore();
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════
+   CORE MOVE HANDLER
+═══════════════════════════════════════════ */
+function doMove(dir) {
+  if (busy) return;
+  if (countTiles() === 0) return;
+
+  busy = true;
+
+  // Snapshot for undo — taken before any mutation
+  undoStack.push({ grid: cloneGrid(grid), moves: moveCount });
+  if (undoStack.length > 60) undoStack.shift();
+
+  // 1. Resolve the complete final state in pure logic — no animation yet.
+  //    resolveChain tracks every tile by identity so coordinates are always correct.
+  const preGrid = cloneGrid(grid);
+  const { finalGrid, survivorMotion, deadList, totalRemoved } = resolveChain(grid, dir);
+
+  // 2. Commit logical state immediately so undo/UI stay correct during animation.
+  grid = finalGrid;
+  moveCount++;
+  syncUI();
+
+  flashBorder(dir);
+  litDpad(dir);
+  showArrow(dir);
+
+  // 3. Single unified animation: all slides + all fades in one rAF loop.
+  animMove(preGrid, finalGrid, survivorMotion, deadList, () => {
+    render(grid);
+    busy = false;
+    if (totalRemoved === 0) toast('No match — try a different direction');
+    if (countTiles() === 0) setTimeout(showWin, 280);
+  });
+}
+
+/* ═══════════════════════════════════════════
+   UNDO
+═══════════════════════════════════════════ */
+function doUndo() {
+  if (busy || undoStack.length === 0) return;
+  const snap = undoStack.pop();
+  grid       = snap.grid;
+  moveCount  = snap.moves;
+  syncUI();
+  render(grid);
+  closeOverlays();
+}
+
+/* ═══════════════════════════════════════════
+   UI HELPERS
+═══════════════════════════════════════════ */
+function syncUI() {
+  document.getElementById('s-moves').textContent = moveCount;
+  document.getElementById('s-tiles').textContent = countTiles();
+  document.getElementById('btn-undo').disabled   = undoStack.length === 0;
+}
+
+function flashBorder(dir) {
+  const id = { up:'bs-t', down:'bs-b', left:'bs-l', right:'bs-r' }[dir];
+  const el = document.getElementById(id);
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+}
+
+function litDpad(dir) {
+  const el = document.getElementById('dp-' + dir);
+  if (!el) return;
+  el.classList.add('lit');
+  setTimeout(() => el.classList.remove('lit'), 200);
+}
+
+let arrowTimer = null;
+function showArrow(dir) {
+  const sym = { up:'↑', down:'↓', left:'←', right:'→' };
+  const el  = document.getElementById('sarrow');
+  el.textContent = sym[dir];
+  el.classList.add('on');
+  clearTimeout(arrowTimer);
+  arrowTimer = setTimeout(() => el.classList.remove('on'), 320);
+}
+
+function showWin() {
+  const isLast = lvIdx === LEVELS.length - 1;
+  if (isLast) { document.getElementById('done-ov').classList.add('on'); return; }
+  const lv = LEVELS[lvIdx];
+  document.getElementById('ov-name').textContent  = lv.name + ' DONE';
+  document.getElementById('ov-moves').textContent = moveCount + ' MOVE' + (moveCount !== 1 ? 'S' : '');
+  document.getElementById('win-ov').classList.add('on');
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('on'), 2000);
+}
+
+/* ═══════════════════════════════════════════
+   INPUT — KEYBOARD  (arrows + WASD + Z=undo)
+═══════════════════════════════════════════ */
+document.addEventListener('keydown', e => {
+  const map = {
+    ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
+    w:'up', s:'down', a:'left', d:'right',
+  };
+  if (map[e.key]) { e.preventDefault(); doMove(map[e.key]); }
+  if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); doUndo(); }
+});
+
+/* ═══════════════════════════════════════════
+   INPUT — D-PAD
+   { passive:false } + preventDefault eliminates
+   the 300ms tap delay on mobile and prevents
+   any scroll from starting on these elements.
+═══════════════════════════════════════════ */
+['up','down','left','right'].forEach(dir => {
+  const el = document.getElementById('dp-' + dir);
+  el.addEventListener('touchstart', e => { e.preventDefault(); doMove(dir); }, { passive: false });
+  el.addEventListener('click', () => doMove(dir));
+});
+
+/* ═══════════════════════════════════════════
+   INPUT — BOARD SWIPE
+   ─────────────────────────────────────────
+   SCROLL LOCK LAYER 3 — JS event listeners.
+
+   Every touch event on the board has { passive:false }
+   so we can call e.preventDefault(). The combination of:
+
+     • CSS  touch-action:none on html/body/#app/#bwrap/canvas
+     • CSS  overscroll-behavior:none on html/body/#app
+     • JS   e.preventDefault() in touchstart  → stops the
+              browser beginning any gesture
+     • JS   e.preventDefault() in touchmove   → THIS is what
+              kills pull-to-refresh and elastic scroll on
+              iOS Safari, Chrome Android, Firefox Android.
+              Without a non-passive touchmove calling
+              preventDefault, browsers will still scroll.
+     • JS   document touchmove guard           → belt-and-
+              suspenders for any gesture that leaks past the
+              element-level handler
+
+   Swipe fires on touchend only if:
+     1. Total displacement > MIN_SWIPE px (accidental-touch guard)
+     2. One axis dominates by at least 1.3× (diagonal guard)
+═══════════════════════════════════════════ */
+const MIN_SWIPE = 24;   // px — minimum to count as intentional swipe
+
+let t0x = 0, t0y = 0, touchLive = false;
+
+const bwrap = document.getElementById('bwrap');
+
+bwrap.addEventListener('touchstart', e => {
+  e.preventDefault();                       // block browser gesture initiation
+  t0x = e.touches[0].clientX;
+  t0y = e.touches[0].clientY;
+  touchLive = true;
+}, { passive: false });
+
+bwrap.addEventListener('touchmove', e => {
+  e.preventDefault();                       // THE critical call — kills PTR + scroll
+}, { passive: false });
+
+bwrap.addEventListener('touchend', e => {
+  if (!touchLive) return;
+  touchLive = false;
+  const dx = e.changedTouches[0].clientX - t0x;
+  const dy = e.changedTouches[0].clientY - t0y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+
+  if (ax < MIN_SWIPE && ay < MIN_SWIPE) return;   // too small — ignore
+  if (ax > ay * 1.3)  doMove(dx > 0 ? 'right' : 'left');
+  else if (ay > ax * 1.3) doMove(dy > 0 ? 'down' : 'up');
+  // diagonal (neither axis dominates) — do nothing
+}, { passive: true });
+
+// Document-level safety net for iOS elastic overscroll
+document.addEventListener('touchmove', e => {
+  if (touchLive) e.preventDefault();
+}, { passive: false });
+
+/* ═══════════════════════════════════════════
+   BUTTON WIRING
+═══════════════════════════════════════════ */
+document.getElementById('btn-restart').addEventListener('click', () => initLevel(lvIdx));
+document.getElementById('btn-undo').addEventListener('click',    doUndo);
+document.getElementById('btn-prev').addEventListener('click',    () => { if (lvIdx > 0) initLevel(lvIdx-1); });
+document.getElementById('btn-next').addEventListener('click',    () => { if (lvIdx < LEVELS.length-1) initLevel(lvIdx+1); });
+document.getElementById('ov-next').addEventListener('click',     () => { if (lvIdx < LEVELS.length-1) initLevel(lvIdx+1); });
+document.getElementById('ov-replay').addEventListener('click',   () => initLevel(lvIdx));
+document.getElementById('done-restart').addEventListener('click',() => initLevel(0));
+
+/* ═══════════════════════════════════════════
+   RESIZE
+═══════════════════════════════════════════ */
+window.addEventListener('resize', () => { applyLayout(); render(grid); });
+
+/* ═══════════════════════════════════════════
+   START
+═══════════════════════════════════════════ */
+initLevel(0);
+toast('Swipe the board · arrow keys on desktop');
+</script>
+</body>
+</html>
